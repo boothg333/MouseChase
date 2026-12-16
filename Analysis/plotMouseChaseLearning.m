@@ -31,6 +31,9 @@ for k = 1:2:numel(varargin)
   if isfield(o, varargin{k}); o.(varargin{k}) = varargin{k+1};
   else; mOpts(end+1:end+2) = varargin(k:k+1); end
 end
+if ischar(o.video) || isstring(o.video) % ('true' typed as text)
+  o.video = any(strcmpi(o.video, {'true', 'on', 'yes', '1'}));
+end
 if ischar(sessions) || isstring(sessions) % a subject
   subject = char(sessions);
   files = dir(fullfile(o.root, subject, '*', '*', '*_MouseChase.mat'));

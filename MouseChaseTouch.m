@@ -487,9 +487,22 @@ clamped = min(max(s.pos, -limit), limit);
 hitWall = any(clamped ~= s.pos);
 s.pos = clamped;
 % Areas the mouse physically cannot reach (e.g. the box over the sync
-% square) are walls, so the bug cannot shelter there
+% square) are walls, so the bug cannot shelter there. It slides along them:
+% only the part of the step going into the area is undone. (Undoing the whole
+% step left a bug off screen beside the area stuck for good, as its way back
+% to the centre leads through it.)
 for b = 1:size(g.blockedCm, 1)
-  if isInsideRect(s.pos, g.blockedCm(b,:), P.bugLength / 2)
+  rect = g.blockedCm(b,:);
+  margin = P.bugLength / 2;
+  if ~isInsideRect(s.pos, rect, margin); continue; end
+  s.wanderAngle = atan2(-s.pos(2), -s.pos(1)); % head back to the centre
+  if ~isInsideRect([s.pos(1) prevPos(2)], rect, margin) % slide along x
+    s.pos(2) = prevPos(2);
+    s.vel(2) = 0;
+  elseif ~isInsideRect([prevPos(1) s.pos(2)], rect, margin) % slide along y
+    s.pos(1) = prevPos(1);
+    s.vel(1) = 0;
+  else
     s.pos = prevPos;
     hitWall = true;
   end
