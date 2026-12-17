@@ -4,7 +4,8 @@ function [rec, T] = mouseChaseNextStage(sessions, varargin)
 %   REC = MOUSECHASENEXTSTAGE(SUBJECT) looks at the subject's sessions
 %   (ROOT\SUBJECT\date\seq\*_MouseChase.mat; or a cell array of experiment
 %   references or files) and, from the last 'nSessions' at the current
-%   stage, recommends:
+%   stage, recommends (one session per day: the day's last one of at least
+%   'minMinutes'; sessions without touches or a bug are always left out):
 %     up    every one of them met all criteria below
 %     down  every one of them had fewer than 'minDownRate' catches/min (the
 %           mouse lost track after moving up)
@@ -17,12 +18,13 @@ function [rec, T] = mouseChaseNextStage(sessions, varargin)
 %                          chance: has linked catches and reward
 %     'nSessions'    2     consecutive sessions at the current stage
 %     'minDownRate'  1     catches per minute below which it goes back
+%     'minMinutes'   5     shorter sessions don't count (e.g. restarted)
 %   For information only, T.nextShare / T.nextRate: the catches that would
 %   also have counted under the next stage's catch rules (smaller bug and
 %   margin, no snout reach, its contact-size limit). Not a criterion: it
 %   badly underestimates, as the mouse changes how it hunts (EB056 at stage
 %   1: 0.05-0.4/min predicted for stage 2; it then caught 2.1-2.3/min there).
-%   [REC, T] also returns the table of all sessions: the measures, whether
+%   [REC, T] also returns the table of the sessions that count: the measures, whether
 %   each criterion was met, and 'legacy' for sessions before the stages
 %   were renumbered on 2026-10-22 (no catchMargin in the log; their stage
 %   is shown in today's numbering, stage + 1, and they don't count).
@@ -42,7 +44,7 @@ function [rec, T] = mouseChaseNextStage(sessions, varargin)
 %   then).
 
 o = struct('minRate', 2, 'maxTimeToCatch', 12, 'minPursuit', 0.1, 'minSpout', 0.1, ...
-  'nSessions', 2, 'minDownRate', 1, ...
+  'nSessions', 2, 'minDownRate', 1, 'minMinutes', 5, ...
   'root', '\\zenneth.cortexlab.net\Subjects', 'verbose', true, 'table', [], ...
   'cacheDir', fullfile(tempdir, 'MouseChase', 'nextStage'), 'redo', false);
 for k = 1:2:numel(varargin); o.(varargin{k}) = varargin{k+1}; end
@@ -57,6 +59,7 @@ end
 
 %% Measures per session
 if isempty(o.table); T = measure(sessions, o); end
+T = lastPerDay(T, o.minMinutes);
 T.okRate = T.catchesPerMin >= o.minRate;
 T.okTime = T.medianTimeToCatch <= o.maxTimeToCatch;
 T.okPursuit = T.pursuit >= o.minPursuit;
@@ -111,6 +114,8 @@ for k = 1:n
     if isfield(c, 'version') && c.version == version; rows{k} = c.r; continue; end
   end
   [m, ~] = mouseChaseLoad(sessions{k}, o.root);
+  % nothing to measure, e.g. stopped within seconds
+  if isempty(m.touchEvents) || ~any(m.bug(:,6) == 1); continue; end
   S = mouseChaseMetrics(m);
   P = m.params;
   legacy = ~isfield(P, 'catchMargin') || isnan(P.catchMargin);
@@ -133,8 +138,23 @@ for k = 1:n
   catch % (no cache: measured again next time)
   end
 end
-T = struct2table([rows{:}]);
-T = sortrows(T, 'expRef'); % date_seq_subject: by date
+assert(~all(cellfun(@isempty, rows)), 'mouseChaseNextStage:noSessions', ...
+  'No MouseChase session with touches and a bug');
+T = struct2table([rows{:}], 'AsArray', true);
+end
+
+function T = lastPerDay(T, minMinutes)
+%LASTPERDAY The sessions that count, in order: of each day, the last one of
+%   at least MINMINUTES.
+T = T(T.minutes >= minMinutes,:);
+assert(height(T) > 0, 'mouseChaseNextStage:noSessions', ...
+  'No MouseChase session of at least %g minutes', minMinutes);
+ref = cellstr(T.expRef); % date_seq_subject
+day = cellfun(@(r) r(1:10), ref, 'UniformOutput', false);
+seq = str2double(regexp(ref, '(?<=^.{10}_)\d+', 'match', 'once'));
+[~, order] = sortrows(table(day, seq));
+[~, last] = unique(day(order), 'last');
+T = T(order(last),:);
 end
 
 function ok = countsAtStage(C, m, stage)
